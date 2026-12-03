@@ -10,6 +10,11 @@ struct FilePaneView: View {
 
     @FocusState private var isFilterFocused: Bool
     @LocalState private var isPaneDropTargeted = false
+    @LocalState private var showFilterBar = false
+
+    private var isMultiPane: Bool {
+        store.visiblePanes.count > 1
+    }
 
     private var isActive: Bool {
         store.activePaneID == pane.id
@@ -25,14 +30,19 @@ struct FilePaneView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Active indicator top line
-            Rectangle()
-                .fill(isActive ? Color.accentColor : Color.clear)
-                .frame(height: 2)
+            if isMultiPane {
+                Rectangle()
+                    .fill(isActive ? Color.accentColor : Color.clear)
+                    .frame(height: 2)
+            }
 
             tabBar
             Divider()
             navigationBar
+            if showFilterBar || !pane.activeTab.filterText.isEmpty {
+                Divider()
+                filterBar
+            }
             Divider()
             contextBanner
 
@@ -91,7 +101,12 @@ struct FilePaneView: View {
         .background(Color(nsColor: .textBackgroundColor))
         .overlay(
             Rectangle()
-                .strokeBorder(isActive ? Color.accentColor.opacity(0.45) : Color.secondary.opacity(0.15), lineWidth: 1)
+                .strokeBorder(
+                    isMultiPane
+                        ? (isActive ? Color.accentColor.opacity(0.45) : Color.secondary.opacity(0.15))
+                        : Color.clear,
+                    lineWidth: 1
+                )
         )
         .contentShape(Rectangle())
         .onTapGesture {
@@ -100,7 +115,10 @@ struct FilePaneView: View {
         .onChange(of: store.focusFilterPaneID) { _, requestedID in
             if requestedID == pane.id {
                 store.focusFilterPaneID = nil
-                isFilterFocused = true
+                showFilterBar = true
+                Task { @MainActor in
+                    isFilterFocused = true
+                }
             }
         }
     }
@@ -209,6 +227,7 @@ struct FilePaneView: View {
                     store.goBack(in: pane.id)
                 } label: {
                     Image(systemName: "chevron.left")
+                        .frame(width: 22, height: 22)
                 }
                 .disabled(!pane.activeTab.canGoBack)
                 .help("后退 (⌘[)")
@@ -217,6 +236,7 @@ struct FilePaneView: View {
                     store.goForward(in: pane.id)
                 } label: {
                     Image(systemName: "chevron.right")
+                        .frame(width: 22, height: 22)
                 }
                 .disabled(!pane.activeTab.canGoForward)
                 .help("前进 (⌘])")
@@ -225,55 +245,56 @@ struct FilePaneView: View {
                     store.goUp(in: pane.id)
                 } label: {
                     Image(systemName: "chevron.up")
+                        .frame(width: 22, height: 22)
                 }
                 .disabled(pane.activeTab.parentLocation() == nil)
                 .help("上级目录 (⌘↑)")
             }
             .buttonStyle(.borderless)
+            .fixedSize()
 
             BreadcrumbPathBar(store: store, pane: pane)
+                .layoutPriority(1)
 
-            // Instant filter box
-            HStack(spacing: 4) {
-                Image(systemName: "line.3.horizontal.decrease.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                TextField("过滤", text: Binding(
-                    get: { pane.activeTab.filterText },
-                    set: { store.setFilterText($0, in: pane.id) }
-                ))
-                .textFieldStyle(.plain)
-                .font(.system(size: 11))
-                .frame(width: 80)
-                .focused($isFilterFocused)
-                if !pane.activeTab.filterText.isEmpty {
-                    Button {
+            // Compact filter toggle
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    showFilterBar.toggle()
+                    if showFilterBar {
+                        Task { @MainActor in isFilterFocused = true }
+                    } else {
                         store.setFilterText("", in: pane.id)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
                 }
+            } label: {
+                Image(systemName: (!pane.activeTab.filterText.isEmpty || showFilterBar) ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    .foregroundStyle((!pane.activeTab.filterText.isEmpty || showFilterBar) ? Color.accentColor : .secondary)
+                    .frame(width: 22, height: 22)
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator, lineWidth: 0.5))
+            .buttonStyle(.borderless)
+            .help("过滤当前目录 (⌘F)")
 
-            // View mode picker
-            Picker("视图", selection: Binding(
-                get: { pane.activeTab.viewMode },
-                set: { store.setViewMode($0, in: pane.id) }
-            )) {
+            // View mode menu (compact so path bar always has room)
+            Menu {
                 ForEach(FileViewMode.allCases, id: \.self) { mode in
-                    Image(systemName: mode.symbolName).tag(mode)
+                    Button {
+                        store.setViewMode(mode, in: pane.id)
+                    } label: {
+                        HStack {
+                            Label(mode.displayName, systemImage: mode.symbolName)
+                            if pane.activeTab.viewMode == mode {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
                 }
+            } label: {
+                Image(systemName: pane.activeTab.viewMode.symbolName)
+                    .frame(width: 22, height: 22)
             }
-            .pickerStyle(.segmented)
-            .frame(width: 96)
-            .help("切换列表 / 图标 / 分栏视图")
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("视图模式：\(pane.activeTab.viewMode.displayName)")
 
             // Sort menu
             Menu {
@@ -300,9 +321,10 @@ struct FilePaneView: View {
                 ))
             } label: {
                 Image(systemName: "arrow.up.arrow.down.circle")
+                    .frame(width: 22, height: 22)
             }
             .menuStyle(.borderlessButton)
-            .frame(width: 24)
+            .fixedSize()
             .help("排序与显示选项")
 
             // Actions menu
@@ -324,14 +346,54 @@ struct FilePaneView: View {
                 Button("刷新") { store.loadPane(pane.id) }
             } label: {
                 Image(systemName: "ellipsis.circle")
+                    .frame(width: 22, height: 22)
             }
             .menuStyle(.borderlessButton)
-            .frame(width: 24)
+            .fixedSize()
             .help("窗格更多操作")
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(Color(nsColor: .windowBackgroundColor).opacity(0.45))
+    }
+
+    private var filterBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextField("过滤当前目录文件或标签...", text: Binding(
+                get: { pane.activeTab.filterText },
+                set: { store.setFilterText($0, in: pane.id) }
+            ))
+            .textFieldStyle(.plain)
+            .font(.system(size: 12))
+            .focused($isFilterFocused)
+            .onExitCommand {
+                store.setFilterText("", in: pane.id)
+                showFilterBar = false
+            }
+
+            if !pane.activeTab.filterText.isEmpty {
+                Text("\(items.count) 项匹配")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Button {
+                store.setFilterText("", in: pane.id)
+                showFilterBar = false
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("清除并关闭过滤栏")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.65))
     }
 
     // MARK: - Context Banners (Archive / Remote)

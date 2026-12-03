@@ -1,7 +1,8 @@
 import OpenSpaceCore
 import SwiftUI
 
-/// Interactive breadcrumb bar that switches into an editable path field on click or ⌘L.
+/// Interactive breadcrumb bar that collapses Home prefixes, auto-scrolls to the active segment,
+/// and switches into an editable path field on click or ⌘L.
 struct BreadcrumbPathBar: View {
     @Bindable var store: AppStore
     let pane: PaneState
@@ -13,6 +14,7 @@ struct BreadcrumbPathBar: View {
     private struct BreadcrumbSegment: Identifiable {
         let id: String
         let title: String
+        let symbolName: String?
         let location: PaneLocation
     }
 
@@ -47,35 +49,57 @@ struct BreadcrumbPathBar: View {
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 1))
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 2) {
-                        ForEach(Array(segments.enumerated()), id: \.element.id) { index, seg in
-                            if index > 0 {
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                            Button {
-                                store.navigate(paneID: pane.id, to: seg.location)
-                            } label: {
-                                Text(seg.title)
-                                    .font(.system(size: 12))
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 5)
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 2) {
+                            ForEach(Array(segments.enumerated()), id: \.element.id) { index, seg in
+                                if index > 0 {
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                Button {
+                                    store.navigate(paneID: pane.id, to: seg.location)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        if let symbol = seg.symbolName {
+                                            Image(systemName: symbol)
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(index == segments.count - 1 ? Color.accentColor : .secondary)
+                                        }
+                                        Text(seg.title)
+                                            .font(.system(size: 12, weight: index == segments.count - 1 ? .medium : .regular))
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                    }
+                                    .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
                                     .background(
                                         index == segments.count - 1
-                                            ? Color.accentColor.opacity(0.12)
+                                            ? Color.accentColor.opacity(0.14)
                                             : Color.clear,
                                         in: RoundedRectangle(cornerRadius: 4)
                                     )
+                                }
+                                .buttonStyle(.plain)
+                                .id(seg.id)
                             }
-                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 6)
+                    }
+                    .onAppear {
+                        if let lastID = segments.last?.id {
+                            proxy.scrollTo(lastID, anchor: .trailing)
                         }
                     }
-                    .padding(.horizontal, 6)
+                    .onChange(of: pane.activeTab.location) { _, _ in
+                        if let lastID = segments.last?.id {
+                            proxy.scrollTo(lastID, anchor: .trailing)
+                        }
+                    }
                 }
-                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .frame(minWidth: 100, maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .layoutPriority(1)
                 .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator, lineWidth: 0.5))
                 .contentShape(Rectangle())
@@ -109,17 +133,47 @@ struct BreadcrumbPathBar: View {
     private var segments: [BreadcrumbSegment] {
         switch pane.activeTab.location {
         case .local(let url):
-            let std = url.standardizedFileURL
-            let parts = std.pathComponents
+            let stdPath = url.standardizedFileURL.path
+            let homeURL = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
+            let homePath = homeURL.path
+
+            if stdPath == homePath || stdPath.hasPrefix(homePath + "/") {
+                var built: [BreadcrumbSegment] = [
+                    BreadcrumbSegment(
+                        id: homePath,
+                        title: homeURL.lastPathComponent,
+                        symbolName: "house.fill",
+                        location: .local(homeURL)
+                    )
+                ]
+                if stdPath.count > homePath.count {
+                    let suffix = String(stdPath.dropFirst(homePath.count + 1))
+                    var running = homePath
+                    for part in suffix.split(separator: "/") {
+                        running += "/\(part)"
+                        built.append(
+                            BreadcrumbSegment(
+                                id: running,
+                                title: String(part),
+                                symbolName: nil,
+                                location: .local(URL(fileURLWithPath: running))
+                            )
+                        )
+                    }
+                }
+                return built
+            }
+
+            let parts = url.standardizedFileURL.pathComponents
             var built: [BreadcrumbSegment] = []
             var running = ""
             for part in parts {
                 if part == "/" {
                     running = "/"
-                    built.append(BreadcrumbSegment(id: "/", title: "Macintosh HD", location: .local(URL(fileURLWithPath: "/"))))
+                    built.append(BreadcrumbSegment(id: "/", title: "Macintosh HD", symbolName: "internaldrive.fill", location: .local(URL(fileURLWithPath: "/"))))
                 } else {
                     running = running == "/" ? "/\(part)" : "\(running)/\(part)"
-                    built.append(BreadcrumbSegment(id: running, title: part, location: .local(URL(fileURLWithPath: running))))
+                    built.append(BreadcrumbSegment(id: running, title: part, symbolName: nil, location: .local(URL(fileURLWithPath: running))))
                 }
             }
             return built
@@ -129,11 +183,13 @@ struct BreadcrumbPathBar: View {
                 BreadcrumbSegment(
                     id: archiveURL.deletingLastPathComponent().path,
                     title: archiveURL.deletingLastPathComponent().lastPathComponent,
+                    symbolName: "folder",
                     location: .local(archiveURL.deletingLastPathComponent())
                 ),
                 BreadcrumbSegment(
                     id: archiveURL.path,
-                    title: "📦 \(archiveURL.lastPathComponent)",
+                    title: archiveURL.lastPathComponent,
+                    symbolName: "archivebox.fill",
                     location: .archive(archiveURL: archiveURL, innerPath: "")
                 )
             ]
@@ -146,6 +202,7 @@ struct BreadcrumbPathBar: View {
                         BreadcrumbSegment(
                             id: "\(archiveURL.path)#/\(accum)",
                             title: String(part),
+                            symbolName: nil,
                             location: .archive(archiveURL: archiveURL, innerPath: accum)
                         )
                     )
@@ -156,13 +213,13 @@ struct BreadcrumbPathBar: View {
         case .remote(let profileID, let path):
             let profileName = store.remoteProfiles.first(where: { $0.id == profileID })?.name ?? "远程"
             var built: [BreadcrumbSegment] = [
-                BreadcrumbSegment(id: "remote-root", title: "🌐 \(profileName)", location: .remote(profileID: profileID, path: "/"))
+                BreadcrumbSegment(id: "remote-root", title: profileName, symbolName: "network", location: .remote(profileID: profileID, path: "/"))
             ]
             let parts = path.split(separator: "/").map(String.init)
             var running = ""
             for part in parts {
                 running += "/\(part)"
-                built.append(BreadcrumbSegment(id: "remote-\(running)", title: part, location: .remote(profileID: profileID, path: running)))
+                built.append(BreadcrumbSegment(id: "remote-\(running)", title: part, symbolName: nil, location: .remote(profileID: profileID, path: running)))
             }
             return built
         }

@@ -2,7 +2,8 @@ import AppKit
 import OpenSpaceCore
 import SwiftUI
 
-/// Detailed sortable file list view with inline rename, drag-and-drop, and rich context menu.
+/// Detailed sortable file list view with responsive columns, hover states, inline rename,
+/// drag-and-drop, and rich context menu.
 struct FileListView: View {
     @Bindable var store: AppStore
     let pane: PaneState
@@ -11,80 +12,100 @@ struct FileListView: View {
     @LocalState private var dropTargetedFolderID: String?
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Header Row
-            HStack(spacing: 8) {
-                headerButton("名称", field: .name)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                headerButton("大小", field: .size)
-                    .frame(width: 84, alignment: .trailing)
-                headerButton("修改日期", field: .dateModified)
-                    .frame(width: 128, alignment: .leading)
-                headerButton("种类", field: .kind)
-                    .frame(width: 96, alignment: .leading)
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let showSize = width >= 300
+            let showDate = width >= 430
+            let showKind = width >= 580
 
-            Divider()
+            VStack(spacing: 0) {
+                // Header Row
+                HStack(spacing: 10) {
+                    headerButton("名称", field: .name)
+                        .frame(minWidth: 140, maxWidth: .infinity, alignment: .leading)
+                        .layoutPriority(1)
 
-            if items.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "folder")
-                        .font(.system(size: 32))
-                        .foregroundStyle(.tertiary)
-                    Text(pane.activeTab.filterText.isEmpty ? "此文件夹为空" : "没有匹配“\(pane.activeTab.filterText)”的项目")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    store.clearSelection(in: pane.id)
-                }
-                .contextMenu {
-                    emptySpaceContextMenu
-                }
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                            FileListRow(
-                                store: store,
-                                pane: pane,
-                                item: item,
-                                isSelected: (store.selectionByPane[pane.id] ?? []).contains(item.id),
-                                isEven: index % 2 == 0,
-                                isDropTargeted: dropTargetedFolderID == item.id
-                            )
-                            .onDrop(of: [.fileURL], isTargeted: Binding(
-                                get: { dropTargetedFolderID == item.id && item.isNavigableFolder },
-                                set: { targeted in
-                                    if item.isNavigableFolder {
-                                        dropTargetedFolderID = targeted ? item.id : (dropTargetedFolderID == item.id ? nil : dropTargetedFolderID)
-                                    }
-                                }
-                            )) { providers in
-                                guard item.isNavigableFolder, case .local = item.source else { return false }
-                                let isCopy = NSEvent.modifierFlags.contains(.option)
-                                let fallback = store.draggingURLs
-                                loadDroppedFileURLs(from: providers) { urls in
-                                    let finalURLs = urls.isEmpty ? fallback : urls
-                                    store.handleDrop(urls: finalURLs, ontoDestination: item.url, inPaneID: pane.id, isCopy: isCopy)
-                                    store.draggingURLs = []
-                                }
-                                return true
-                            }
-                        }
+                    if showSize {
+                        headerButton("大小", field: .size)
+                            .frame(width: 76, alignment: .trailing)
+                    }
+                    if showDate {
+                        headerButton("修改日期", field: .dateModified)
+                            .frame(width: 134, alignment: .leading)
+                    }
+                    if showKind {
+                        headerButton("种类", field: .kind)
+                            .frame(width: 96, alignment: .leading)
                     }
                 }
-                .contextMenu {
-                    emptySpaceContextMenu
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 14)
+                .frame(height: 28)
+                .background(Color(nsColor: .controlBackgroundColor).opacity(0.75))
+
+                Divider()
+
+                if items.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "folder")
+                            .font(.system(size: 32))
+                            .foregroundStyle(.tertiary)
+                        Text(pane.activeTab.filterText.isEmpty ? "此文件夹为空" : "没有匹配“\(pane.activeTab.filterText)”的项目")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        store.clearSelection(in: pane.id)
+                    }
+                    .contextMenu {
+                        emptySpaceContextMenu
+                    }
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 1) {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                                FileListRow(
+                                    store: store,
+                                    pane: pane,
+                                    item: item,
+                                    isSelected: (store.selectionByPane[pane.id] ?? []).contains(item.id),
+                                    isEven: index % 2 == 0,
+                                    isDropTargeted: dropTargetedFolderID == item.id,
+                                    showSize: showSize,
+                                    showDate: showDate,
+                                    showKind: showKind
+                                )
+                                .onDrop(of: [.fileURL], isTargeted: Binding(
+                                    get: { dropTargetedFolderID == item.id && item.isNavigableFolder },
+                                    set: { targeted in
+                                        if item.isNavigableFolder {
+                                            dropTargetedFolderID = targeted ? item.id : (dropTargetedFolderID == item.id ? nil : dropTargetedFolderID)
+                                        }
+                                    }
+                                )) { providers in
+                                    guard item.isNavigableFolder, case .local = item.source else { return false }
+                                    let isCopy = NSEvent.modifierFlags.contains(.option)
+                                    let fallback = store.draggingURLs
+                                    loadDroppedFileURLs(from: providers) { urls in
+                                        let finalURLs = urls.isEmpty ? fallback : urls
+                                        store.handleDrop(urls: finalURLs, ontoDestination: item.url, inPaneID: pane.id, isCopy: isCopy)
+                                        store.draggingURLs = []
+                                    }
+                                    return true
+                                }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .contextMenu {
+                        emptySpaceContextMenu
+                    }
                 }
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
     }
 
@@ -134,8 +155,12 @@ private struct FileListRow: View {
     let isSelected: Bool
     let isEven: Bool
     let isDropTargeted: Bool
+    let showSize: Bool
+    let showDate: Bool
+    let showKind: Bool
 
     @LocalState private var renameDraft: String = ""
+    @LocalState private var isHovered: Bool = false
     @FocusState private var isRenameFocused: Bool
 
     private var isRenaming: Bool {
@@ -143,9 +168,9 @@ private struct FileListRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             // Icon + Name + Tags
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 Image(nsImage: FileIconCache.shared.icon(for: item))
                     .resizable()
                     .interpolation(.high)
@@ -172,6 +197,7 @@ private struct FileListRow: View {
                         .foregroundStyle(isSelected ? .white : (item.isHidden ? .secondary : .primary))
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .layoutPriority(1)
                 }
 
                 if item.isSymlink {
@@ -190,35 +216,47 @@ private struct FileListRow: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(minWidth: 140, maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1)
 
-            // Size
-            Text(displaySizeText)
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(isSelected ? .white.opacity(0.9) : .secondary)
-                .frame(width: 84, alignment: .trailing)
+            if showSize {
+                Text(displaySizeText)
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(isSelected ? .white.opacity(0.9) : .secondary)
+                    .lineLimit(1)
+                    .frame(width: 76, alignment: .trailing)
+            }
 
-            // Modified Date
-            Text(OpenSpaceFormatters.formatDate(item.modificationDate))
-                .font(.system(size: 12))
-                .foregroundStyle(isSelected ? .white.opacity(0.9) : .secondary)
-                .frame(width: 128, alignment: .leading)
+            if showDate {
+                Text(OpenSpaceFormatters.formatDate(item.modificationDate))
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(isSelected ? .white.opacity(0.9) : .secondary)
+                    .lineLimit(1)
+                    .frame(width: 134, alignment: .leading)
+            }
 
-            // Kind
-            Text(item.kindDescription)
-                .font(.system(size: 12))
-                .foregroundStyle(isSelected ? .white.opacity(0.85) : .secondary)
-                .lineLimit(1)
-                .frame(width: 96, alignment: .leading)
+            if showKind {
+                Text(item.kindDescription)
+                    .font(.system(size: 12))
+                    .foregroundStyle(isSelected ? .white.opacity(0.85) : .secondary)
+                    .lineLimit(1)
+                    .frame(width: 96, alignment: .leading)
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-        .background(rowBackground)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(rowBackground, in: RoundedRectangle(cornerRadius: 6))
         .overlay(
-            RoundedRectangle(cornerRadius: 4)
+            RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(Color.accentColor, lineWidth: isDropTargeted ? 1.5 : 0)
         )
+        .padding(.horizontal, 6)
         .contentShape(Rectangle())
+        .onHover { hovering in
+            isHovered = hovering
+        }
         .gesture(
             TapGesture(count: 2).onEnded {
                 store.openItem(item, in: pane.id)
@@ -267,7 +305,10 @@ private struct FileListRow: View {
                 ? Color.accentColor
                 : Color.secondary.opacity(0.35)
         }
-        return isEven ? Color.clear : Color.primary.opacity(0.025)
+        if isHovered {
+            return Color.primary.opacity(0.05)
+        }
+        return isEven ? Color.clear : Color.primary.opacity(0.02)
     }
 }
 

@@ -14,7 +14,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var returnKeyRenames: Bool
 
     public init(
-        defaultLayout: PaneLayoutMode = .dualHorizontal,
+        defaultLayout: PaneLayoutMode = .single,
         foldersFirst: Bool = true,
         showHiddenFiles: Bool = false,
         showFileExtensions: Bool = true,

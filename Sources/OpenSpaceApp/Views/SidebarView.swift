@@ -130,12 +130,20 @@ struct SidebarView: View {
                                 }
                             }
                             if let fraction = vol.usedFraction,
-                               let avail = vol.availableCapacity {
-                                ProgressView(value: fraction)
-                                    .controlSize(.mini)
-                                Text("可用 \(OpenSpaceFormatters.formatBytes(avail))")
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(.secondary)
+                               let avail = vol.availableCapacity,
+                               let total = vol.totalCapacity {
+                                if avail == 0 && total > 0 {
+                                    Text("只读卷宗 · \(OpenSpaceFormatters.formatBytes(total))")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    ProgressView(value: fraction)
+                                        .tint(fraction > 0.88 ? .orange : .accentColor)
+                                        .controlSize(.mini)
+                                    Text("可用 \(OpenSpaceFormatters.formatBytes(avail))")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                         .contentShape(Rectangle())

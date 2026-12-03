@@ -2,24 +2,43 @@ import Foundation
 
 /// Persisted session snapshot for restoring layout and pane tabs across launches.
 public struct AppSessionSnapshot: Codable, Sendable {
+    public static let currentVersion = 2
+
+    public var version: Int
     public var layoutMode: PaneLayoutMode
     public var panes: [PaneState]
     public var activePaneID: UUID
     public var showSidebar: Bool
     public var showStashShelf: Bool
 
+    enum CodingKeys: String, CodingKey {
+        case version, layoutMode, panes, activePaneID, showSidebar, showStashShelf
+    }
+
     public init(
+        version: Int = AppSessionSnapshot.currentVersion,
         layoutMode: PaneLayoutMode,
         panes: [PaneState],
         activePaneID: UUID,
         showSidebar: Bool,
         showStashShelf: Bool
     ) {
+        self.version = version
         self.layoutMode = layoutMode
         self.panes = panes
         self.activePaneID = activePaneID
         self.showSidebar = showSidebar
         self.showStashShelf = showStashShelf
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        self.layoutMode = try container.decode(PaneLayoutMode.self, forKey: .layoutMode)
+        self.panes = try container.decode([PaneState].self, forKey: .panes)
+        self.activePaneID = try container.decode(UUID.self, forKey: .activePaneID)
+        self.showSidebar = try container.decode(Bool.self, forKey: .showSidebar)
+        self.showStashShelf = try container.decode(Bool.self, forKey: .showStashShelf)
     }
 }
 
@@ -94,7 +113,11 @@ public struct PersistenceService: Sendable {
     }
 
     public func loadSession() -> AppSessionSnapshot? {
-        load("session.json")
+        guard let snapshot: AppSessionSnapshot = load("session.json"),
+              snapshot.version >= AppSessionSnapshot.currentVersion else {
+            return nil
+        }
+        return snapshot
     }
 
     public func saveSession(_ session: AppSessionSnapshot) {

@@ -21,8 +21,9 @@ struct OpenSpaceApp: App {
     var body: some Scene {
         WindowGroup("OpenSpace") {
             MainWindowView(store: store)
-                .frame(minWidth: 960, minHeight: 620)
+                .frame(minWidth: 880, minHeight: 560)
         }
+        .defaultSize(width: 1220, height: 780)
         .windowStyle(.titleBar)
         .commands {
             openSpaceCommands

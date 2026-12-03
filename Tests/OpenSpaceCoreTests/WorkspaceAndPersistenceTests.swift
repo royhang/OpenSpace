@@ -97,5 +97,18 @@ struct WorkspaceAndPersistenceTests {
         let loadedSession = service.loadSession()
         #expect(loadedSession?.layoutMode == .tripleLeft)
         #expect(loadedSession?.showSidebar == false)
+
+        // Legacy v1 session without version field is ignored so new defaults apply
+        let legacyJSON = """
+        {
+          "activePaneID": "\(pane.id.uuidString)",
+          "layoutMode": "dualHorizontal",
+          "panes": [],
+          "showSidebar": true,
+          "showStashShelf": true
+        }
+        """
+        try Data(legacyJSON.utf8).write(to: dir.appendingPathComponent("session.json"))
+        #expect(service.loadSession() == nil)
     }
 }

@@ -15,7 +15,7 @@ struct ToastMessage: Identifiable, Equatable {
 @Observable
 final class AppStore {
     // MARK: - Core Layout & Panes
-    var layoutMode: PaneLayoutMode = .dualHorizontal
+    var layoutMode: PaneLayoutMode = .single
     var panes: [PaneState] = []
     var activePaneID: UUID
 
@@ -30,7 +30,7 @@ final class AppStore {
 
     // MARK: - Shell Visibility & Persisted Collections
     var showSidebar: Bool = true
-    var showStashShelf: Bool = true
+    var showStashShelf: Bool = false
     var favorites: [FavoriteItem] = []
     var workspaces: [WorkspaceConfig] = []
     var mountedVolumes: [MountedVolumeInfo] = []
@@ -105,6 +105,7 @@ final class AppStore {
             self.showStashShelf = session.showStashShelf
         } else {
             self.layoutMode = loadedSettings.defaultLayout
+            self.showStashShelf = false
             let defaultPanes = [
                 PaneState(defaultLocation: .local(home)),
                 PaneState(defaultLocation: .local(desktop)),

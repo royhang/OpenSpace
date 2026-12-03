@@ -21,7 +21,7 @@ struct MainWindowView: View {
             HSplitView {
                 if store.showSidebar {
                     SidebarView(store: store)
-                        .frame(minWidth: 190, idealWidth: 220, maxWidth: 280)
+                        .frame(minWidth: 185, idealWidth: 210, maxWidth: 260)
                 }
 
                 VStack(spacing: 0) {
@@ -52,6 +52,7 @@ struct MainWindowView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .navigationTitle(store.activePane.activeTab.title)
         .animation(.easeInOut(duration: 0.18), value: store.toastMessage)
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
@@ -67,21 +68,58 @@ struct MainWindowView: View {
                     get: { store.layoutMode },
                     set: { store.setLayout($0) }
                 )) {
-                    ForEach(PaneLayoutMode.allCases, id: \.self) { mode in
-                        Label(mode.displayName, systemImage: mode.symbolName)
+                    ForEach([PaneLayoutMode.single, .dualHorizontal, .tripleLeft, .quadGrid], id: \.self) { mode in
+                        Image(systemName: mode.symbolName)
                             .tag(mode)
                     }
                 }
                 .pickerStyle(.segmented)
-                .help("切换多窗格布局")
+                .help("快速切换单/双/三/四窗格")
+
+                Menu {
+                    ForEach(PaneLayoutMode.allCases, id: \.self) { mode in
+                        Button {
+                            store.setLayout(mode)
+                        } label: {
+                            HStack {
+                                Label(mode.displayName, systemImage: mode.symbolName)
+                                if store.layoutMode == mode {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "rectangle.3.group")
+                }
+                .menuStyle(.borderlessButton)
+                .help("全部多窗格布局（含上下分栏与右/上主窗格）")
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
+                    store.createNewFolder()
+                } label: {
+                    Label("新建文件夹", systemImage: "folder.badge.plus")
+                }
+                .help("新建文件夹 (⌘⇧N)")
+
+                Button {
                     store.showStashShelf.toggle()
                     store.saveSession()
                 } label: {
-                    Label("暂存架", systemImage: store.stashItems.isEmpty ? "tray" : "tray.full.fill")
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: store.stashItems.isEmpty ? "tray" : "tray.full.fill")
+                        if !store.stashItems.isEmpty {
+                            Text("\(store.stashItems.count)")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 3.5)
+                                .padding(.vertical, 0.5)
+                                .background(Color.accentColor, in: Capsule())
+                                .offset(x: 6, y: -5)
+                        }
+                    }
                 }
                 .help("显示/隐藏跨目录暂存架 (⌘⇧B)")
 
