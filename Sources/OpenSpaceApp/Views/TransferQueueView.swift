@@ -48,8 +48,19 @@ struct TransferQueueView: View {
                                 }
 
                                 if !task.status.isFinished {
-                                    ProgressView(value: task.progress)
-                                        .controlSize(.small)
+                                    HStack(spacing: 8) {
+                                        ProgressView(value: task.progress)
+                                            .controlSize(.small)
+                                        Button {
+                                            store.cancelTransfer(id: task.id)
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("取消此任务")
+                                    }
                                 }
 
                                 Text(task.detail)

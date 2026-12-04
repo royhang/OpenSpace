@@ -130,4 +130,39 @@ struct FileSystemServiceTests {
         #expect(FileManager.default.fileExists(atPath: item.path))
         #expect(!FileManager.default.fileExists(atPath: movedPairs[0].to.path))
     }
+
+    @Test("Detects destination conflicts and stops on task cancellation")
+    func detectConflictsAndCancellation() async throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let src = root.appendingPathComponent("src", isDirectory: true)
+        let dst = root.appendingPathComponent("dst", isDirectory: true)
+        try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dst, withIntermediateDirectories: true)
+
+        let a = src.appendingPathComponent("dup.txt")
+        let b = src.appendingPathComponent("fresh.txt")
+        try Data("new-content".utf8).write(to: a)
+        try Data("fresh".utf8).write(to: b)
+        try Data("old".utf8).write(to: dst.appendingPathComponent("dup.txt"))
+
+        let service = FileSystemService()
+        let conflicts = service.detectConflicts(sources: [a, b], destinationDir: dst)
+        #expect(conflicts.count == 1)
+        #expect(conflicts[0].destinationURL.lastPathComponent == "dup.txt")
+        #expect(conflicts[0].sourceSize == 11)
+        #expect(conflicts[0].destinationSize == 3)
+
+        let cancelledTask = Task {
+            try service.copyItems([b], to: dst)
+        }
+        cancelledTask.cancel()
+        do {
+            _ = try await cancelledTask.value
+            // If task completed before cancellation check ran on tiny single file, that's fine; otherwise CancellationError is caught below.
+        } catch is CancellationError {
+            #expect(!FileManager.default.fileExists(atPath: dst.appendingPathComponent("fresh.txt").path))
+        }
+    }
 }

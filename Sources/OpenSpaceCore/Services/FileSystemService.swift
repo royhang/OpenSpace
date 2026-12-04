@@ -302,6 +302,35 @@ public struct FileSystemService: Sendable {
         return destination
     }
 
+    public func detectConflicts(sources: [URL], destinationDir: URL) -> [FileConflictItem] {
+        let fm = FileManager.default
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey]
+        var conflicts: [FileConflictItem] = []
+
+        for source in sources {
+            let dest = destinationDir.appendingPathComponent(source.lastPathComponent)
+            guard source.standardizedFileURL != dest.standardizedFileURL,
+                  fm.fileExists(atPath: dest.path) else {
+                continue
+            }
+            let srcValues = try? source.resourceValues(forKeys: keys)
+            let dstValues = try? dest.resourceValues(forKeys: keys)
+            let isDir = (dstValues?.isDirectory ?? false) && !(dstValues?.isPackage ?? false)
+            conflicts.append(
+                FileConflictItem(
+                    sourceURL: source,
+                    destinationURL: dest,
+                    sourceSize: srcValues?.fileSize.map(Int64.init),
+                    destinationSize: dstValues?.fileSize.map(Int64.init),
+                    sourceModified: srcValues?.contentModificationDate,
+                    destinationModified: dstValues?.contentModificationDate,
+                    isDirectory: isDir
+                )
+            )
+        }
+        return conflicts
+    }
+
     public func copyItems(
         _ urls: [URL],
         to destinationDir: URL,
@@ -313,6 +342,7 @@ public struct FileSystemService: Sendable {
         let total = urls.count
 
         for (idx, source) in urls.enumerated() {
+            try Task.checkCancellation()
             progress?(idx, total, source.lastPathComponent)
             let name = source.lastPathComponent
             var dest = destinationDir.appendingPathComponent(name)
@@ -321,7 +351,7 @@ public struct FileSystemService: Sendable {
                 dest = uniqueDestinationURL(in: destinationDir, for: "\(source.deletingPathExtension().lastPathComponent) 副本\(source.pathExtension.isEmpty ? "" : ".\(source.pathExtension)")")
             } else if fm.fileExists(atPath: dest.path) {
                 switch conflictPolicy {
-                case .rename:
+                case .rename, .ask:
                     dest = uniqueDestinationURL(in: destinationDir, for: name)
                 case .skip:
                     continue
@@ -348,6 +378,7 @@ public struct FileSystemService: Sendable {
         let total = urls.count
 
         for (idx, source) in urls.enumerated() {
+            try Task.checkCancellation()
             progress?(idx, total, source.lastPathComponent)
             let name = source.lastPathComponent
             var dest = destinationDir.appendingPathComponent(name)
@@ -365,7 +396,7 @@ public struct FileSystemService: Sendable {
 
             if fm.fileExists(atPath: dest.path) {
                 switch conflictPolicy {
-                case .rename:
+                case .rename, .ask:
                     dest = uniqueDestinationURL(in: destinationDir, for: name)
                 case .skip:
                     continue

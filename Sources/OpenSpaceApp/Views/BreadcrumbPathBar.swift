@@ -9,6 +9,7 @@ struct BreadcrumbPathBar: View {
 
     @LocalState private var isEditing = false
     @LocalState private var pathText = ""
+    @LocalState private var suggestions: [String] = []
     @FocusState private var isFieldFocused: Bool
 
     private struct BreadcrumbSegment: Identifiable {
@@ -25,18 +26,33 @@ struct BreadcrumbPathBar: View {
                     Image(systemName: "folder")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    TextField("输入路径（支持 ~ 展开）...", text: $pathText)
+                    TextField("输入路径（支持 ~ 展开与 Tab 补全）...", text: $pathText)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12, design: .monospaced))
                         .focused($isFieldFocused)
+                        .onChange(of: pathText) { _, newValue in
+                            refreshSuggestions(for: newValue)
+                        }
+                        .onKeyPress(.tab) {
+                            if let completed = store.pathCompletionService.longestCommonCompletion(
+                                for: pathText,
+                                includeHidden: pane.activeTab.showHidden
+                            ) {
+                                pathText = completed
+                                refreshSuggestions(for: completed)
+                            }
+                            return .handled
+                        }
                         .onSubmit {
                             commitPathEdit()
                         }
                         .onExitCommand {
                             isEditing = false
+                            suggestions = []
                         }
                     Button {
                         isEditing = false
+                        suggestions = []
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.caption)
@@ -48,6 +64,36 @@ struct BreadcrumbPathBar: View {
                 .padding(.vertical, 4)
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 1))
+                .popover(isPresented: Binding(
+                    get: { isEditing && !suggestions.isEmpty },
+                    set: { if !$0 { suggestions = [] } }
+                ), arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(suggestions, id: \.self) { suggestion in
+                            Button {
+                                pathText = suggestion
+                                commitPathEdit()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: suggestion.hasSuffix("/") ? "folder.fill" : "doc")
+                                        .font(.caption)
+                                        .foregroundStyle(suggestion.hasSuffix("/") ? Color.accentColor : .secondary)
+                                    Text(suggestion)
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .lineLimit(1)
+                                        .truncationMode(.head)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(6)
+                    .frame(minWidth: 320, maxWidth: 480)
+                }
             } else {
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -119,14 +165,24 @@ struct BreadcrumbPathBar: View {
     private func startPathEdit() {
         pathText = pane.activeTab.location.pathDescription
         isEditing = true
+        refreshSuggestions(for: pathText)
         Task { @MainActor in
             isFieldFocused = true
         }
     }
 
+    private func refreshSuggestions(for text: String) {
+        suggestions = store.pathCompletionService.completions(
+            for: text,
+            includeHidden: pane.activeTab.showHidden,
+            limit: 10
+        )
+    }
+
     private func commitPathEdit() {
         let entered = pathText
         isEditing = false
+        suggestions = []
         store.navigateToPathString(entered, in: pane.id)
     }
 

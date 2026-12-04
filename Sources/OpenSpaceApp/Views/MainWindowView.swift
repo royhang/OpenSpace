@@ -53,6 +53,7 @@ struct MainWindowView: View {
             }
         }
         .navigationTitle(store.activePane.activeTab.title)
+        .navigationSubtitle("\(store.activeItems.count) 项")
         .animation(.easeInOut(duration: 0.18), value: store.toastMessage)
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
@@ -130,34 +131,49 @@ struct MainWindowView: View {
                 }
                 .help("递归搜索与条件过滤 (⌘⇧F)")
 
-                Button {
-                    store.showFolderSyncSheet = true
-                } label: {
-                    Label("目录同步", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .help("双窗格目录对比与同步 (⌘⇧S)")
+                Menu {
+                    Button {
+                        store.showBatchRenameSheet = true
+                    } label: {
+                        Label("批量重命名...", systemImage: "character.cursor.ibeam")
+                    }
+                    .disabled(store.selectedLocalURLs(for: store.activePaneID).isEmpty)
 
-                Button {
-                    store.showBatchRenameSheet = true
-                } label: {
-                    Label("批量重命名", systemImage: "character.cursor.ibeam")
-                }
-                .disabled(store.selectedLocalURLs(for: store.activePaneID).isEmpty)
-                .help("批量重命名所选项目 (⌘⇧R)")
+                    Button {
+                        store.showFolderSyncSheet = true
+                    } label: {
+                        Label("双窗格目录对比与同步...", systemImage: "arrow.triangle.2.circlepath")
+                    }
 
-                Button {
-                    store.showRemoteManagerSheet = true
-                } label: {
-                    Label("远程连接", systemImage: "network")
-                }
-                .help("SFTP / SMB / WebDAV 远程连接 (⌘⇧K)")
+                    Button {
+                        store.showRemoteManagerSheet = true
+                    } label: {
+                        Label("远程连接 (SFTP / SMB / WebDAV)...", systemImage: "network")
+                    }
 
-                Button {
-                    store.showWorkspaceSheet = true
+                    Button {
+                        store.showWorkspaceSheet = true
+                    } label: {
+                        Label("工作区管理...", systemImage: "square.stack.3d.up")
+                    }
+
+                    Divider()
+
+                    Button {
+                        store.calculateFolderSizes()
+                    } label: {
+                        Label("计算文件夹体积", systemImage: "chart.pie")
+                    }
+
+                    Button {
+                        store.openActiveInTerminal()
+                    } label: {
+                        Label("在终端中打开", systemImage: "terminal")
+                    }
                 } label: {
-                    Label("工作区", systemImage: "square.stack.3d.up")
+                    Label("效率工具", systemImage: "wrench.and.screwdriver")
                 }
-                .help("保存或切换窗格工作区 (⌘⇧W)")
+                .help("批量重命名、目录同步、远程连接与工作区")
 
                 Button {
                     store.showTransferPopover.toggle()
@@ -195,6 +211,9 @@ struct MainWindowView: View {
         }
         .sheet(item: $store.inspectorItem) { item in
             FileInspectorPopover(store: store, item: item)
+        }
+        .sheet(item: $store.pendingConflictSession) { session in
+            FileConflictSheet(store: store, session: session)
         }
         .confirmationDialog(
             "确定永久删除这些项目？",
@@ -235,6 +254,9 @@ struct MainWindowView: View {
                 if event.keyCode == 53 { // Escape exits inline editing cleanly
                     store.cancelInlineRename()
                 }
+                return event
+            }
+            if NSApp.keyWindow?.firstResponder is OpenSpaceTableView {
                 return event
             }
             if store.renamingItemID != nil {

@@ -10,6 +10,7 @@ struct FilePaneView: View {
 
     @FocusState private var isFilterFocused: Bool
     @LocalState private var isPaneDropTargeted = false
+    @LocalState private var dropTargetedTabID: UUID?
     @LocalState private var showFilterBar = false
 
     private var isMultiPane: Bool {
@@ -167,11 +168,32 @@ struct FilePaneView: View {
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 6)
-                                .strokeBorder(isTabSelected ? Color.secondary.opacity(0.25) : Color.clear, lineWidth: 0.5)
+                                .strokeBorder(
+                                    dropTargetedTabID == tab.id
+                                        ? Color.accentColor
+                                        : (isTabSelected ? Color.secondary.opacity(0.25) : Color.clear),
+                                    lineWidth: dropTargetedTabID == tab.id ? 1.5 : 0.5
+                                )
                         )
                         .contentShape(Rectangle())
                         .onTapGesture {
                             store.selectTab(tab.id, in: pane.id)
+                        }
+                        .onDrop(of: [.fileURL], isTargeted: Binding(
+                            get: { dropTargetedTabID == tab.id },
+                            set: { targeted in
+                                dropTargetedTabID = targeted ? tab.id : (dropTargetedTabID == tab.id ? nil : dropTargetedTabID)
+                            }
+                        )) { providers in
+                            guard let targetDir = tab.location.localURL else { return false }
+                            let isCopy = NSEvent.modifierFlags.contains(.option)
+                            let fallback = store.draggingURLs
+                            loadDroppedFileURLs(from: providers) { urls in
+                                let finalURLs = urls.isEmpty ? fallback : urls
+                                store.handleDrop(urls: finalURLs, ontoDestination: targetDir, inPaneID: pane.id, isCopy: isCopy)
+                                store.draggingURLs = []
+                            }
+                            return true
                         }
                         .contextMenu {
                             Button(tab.isLocked ? "解锁标签页" : "锁定标签页") {

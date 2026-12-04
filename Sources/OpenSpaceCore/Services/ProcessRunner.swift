@@ -54,7 +54,8 @@ private final class LockedBox<T>: @unchecked Sendable {
     }
 }
 
-/// Safe async subprocess runner that drains stdout/stderr concurrently to avoid pipe deadlocks.
+/// Safe async subprocess runner that drains stdout/stderr concurrently and uses
+/// `terminationHandler` to avoid `waitUntilExit()` runloop race conditions.
 public struct ProcessRunner: Sendable {
     public static func run(
         executable: String,
@@ -96,11 +97,55 @@ public struct ProcessRunner: Sendable {
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let group = DispatchGroup()
+                let pipeGroup = DispatchGroup()
+                pipeGroup.enter()
+                pipeGroup.enter()
+
+                let timeoutTaskBox = LockedBox<Task<Void, Never>?>(nil)
+
+                process.terminationHandler = { proc in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        pipeGroup.wait()
+                        timeoutTaskBox.withLock { $0?.cancel() }
+
+                        let timedOut = stateBox.withLock { state -> Bool in
+                            state.finished = true
+                            return state.timedOut
+                        }
+
+                        if timedOut {
+                            continuation.resume(
+                                throwing: ProcessRunnerError.timedOut(
+                                    executable: executable,
+                                    seconds: timeout ?? 0
+                                )
+                            )
+                            return
+                        }
+
+                        if Task.isCancelled {
+                            continuation.resume(throwing: ProcessRunnerError.cancelled)
+                            return
+                        }
+
+                        let outData = stdoutDataBox.withLock { $0 }
+                        let errData = stderrDataBox.withLock { $0 }
+                        continuation.resume(
+                            returning: ProcessResult(
+                                exitCode: proc.terminationStatus,
+                                stdout: outData,
+                                stderr: errData
+                            )
+                        )
+                    }
+                }
 
                 do {
                     try process.run()
                 } catch {
+                    // Clean up entered pipeGroup entries and balance continuation
+                    pipeGroup.leave()
+                    pipeGroup.leave()
                     continuation.resume(
                         throwing: ProcessRunnerError.launchFailed(
                             executable: executable,
@@ -117,24 +162,21 @@ public struct ProcessRunner: Sendable {
                     }
                 }
 
-                // Drain stdout and stderr concurrently before waiting on exit.
-                group.enter()
+                // Drain stdout and stderr concurrently
                 DispatchQueue.global(qos: .userInitiated).async {
                     let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
                     stdoutDataBox.withLock { $0 = data }
-                    group.leave()
+                    pipeGroup.leave()
                 }
 
-                group.enter()
                 DispatchQueue.global(qos: .userInitiated).async {
                     let data = stderrPipe.fileHandleForReading.readDataToEndOfFile()
                     stderrDataBox.withLock { $0 = data }
-                    group.leave()
+                    pipeGroup.leave()
                 }
 
-                let timeoutTask: Task<Void, Never>?
                 if let timeout, timeout > 0 {
-                    timeoutTask = Task {
+                    let task = Task {
                         try? await Task.sleep(for: .seconds(timeout))
                         let shouldTerminate = stateBox.withLock { state -> Bool in
                             if state.finished { return false }
@@ -145,44 +187,7 @@ public struct ProcessRunner: Sendable {
                             process.terminate()
                         }
                     }
-                } else {
-                    timeoutTask = nil
-                }
-
-                DispatchQueue.global(qos: .userInitiated).async {
-                    process.waitUntilExit()
-                    group.wait()
-                    timeoutTask?.cancel()
-
-                    let timedOut = stateBox.withLock { state -> Bool in
-                        state.finished = true
-                        return state.timedOut
-                    }
-
-                    if timedOut {
-                        continuation.resume(
-                            throwing: ProcessRunnerError.timedOut(
-                                executable: executable,
-                                seconds: timeout ?? 0
-                            )
-                        )
-                        return
-                    }
-
-                    if Task.isCancelled {
-                        continuation.resume(throwing: ProcessRunnerError.cancelled)
-                        return
-                    }
-
-                    let outData = stdoutDataBox.withLock { $0 }
-                    let errData = stderrDataBox.withLock { $0 }
-                    continuation.resume(
-                        returning: ProcessResult(
-                            exitCode: process.terminationStatus,
-                            stdout: outData,
-                            stderr: errData
-                        )
-                    )
+                    timeoutTaskBox.withLock { $0 = task }
                 }
             }
         } onCancel: {

@@ -21,16 +21,49 @@ public struct FileClipboardState: Sendable {
 
 /// Behavior when a destination path already exists.
 public enum FileConflictPolicy: String, CaseIterable, Codable, Sendable {
+    case ask
     case rename
     case overwrite
     case skip
 
     public var displayName: String {
         switch self {
+        case .ask: return "每次询问处理方式"
         case .rename: return "自动重命名保留两者"
         case .overwrite: return "覆盖已有项目"
         case .skip: return "跳过冲突项目"
         }
+    }
+}
+
+/// Detailed metadata for a colliding destination path shown in the conflict dialog.
+public struct FileConflictItem: Identifiable, Sendable, Hashable {
+    public let id: String
+    public let sourceURL: URL
+    public let destinationURL: URL
+    public let sourceSize: Int64?
+    public let destinationSize: Int64?
+    public let sourceModified: Date?
+    public let destinationModified: Date?
+    public let isDirectory: Bool
+
+    public init(
+        sourceURL: URL,
+        destinationURL: URL,
+        sourceSize: Int64?,
+        destinationSize: Int64?,
+        sourceModified: Date?,
+        destinationModified: Date?,
+        isDirectory: Bool
+    ) {
+        self.id = destinationURL.standardizedFileURL.path
+        self.sourceURL = sourceURL
+        self.destinationURL = destinationURL
+        self.sourceSize = sourceSize
+        self.destinationSize = destinationSize
+        self.sourceModified = sourceModified
+        self.destinationModified = destinationModified
+        self.isDirectory = isDirectory
     }
 }
 

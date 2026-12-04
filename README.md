@@ -2,7 +2,18 @@
 
 一个参考 **QSpace Pro** 设计理念打造的开源、原生 macOS 多窗格文件管理器（Swift 6 + SwiftUI + AppKit，MIT License）。
 
-> OpenSpace is an open-source, native macOS multi-pane file manager inspired by QSpace Pro, built with Swift 6, SwiftUI, and AppKit with zero third-party package dependencies.
+> **当前阶段：`v0.1.0-alpha`（原型收敛阶段）** — 已完成基础功能原型与测试打包，正在按 [`docs/`](docs/ROADMAP.md) 中的规范推进 P0 核心体验打磨。
+
+---
+
+## 项目文档（推荐先看）
+
+| 文档 | 内容说明 |
+| :--- | :--- |
+| [产品需求文档（PRD）](docs/PRD.md) | 产品定位、P0/P1/P2 功能分级、DoD 验收标准与待决策项 |
+| [界面与交互规范（UI/UX Spec）](docs/UI_UX_SPEC.md) | 窗口尺寸预算、工具栏/路径栏约束、响应式列表规则与快捷键表 |
+| [技术架构与诊断（Architecture）](docs/ARCHITECTURE.md) | 模块分层、当前技术债坦诚盘点与工程安全机制 |
+| [现状审计与路线图（Roadmap）](docs/ROADMAP.md) | 各模块成熟度盘点及 `v0.2` → `v1.0` 分阶段迭代计划 |
 
 ---
 

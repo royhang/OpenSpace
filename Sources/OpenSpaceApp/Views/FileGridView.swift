@@ -101,6 +101,13 @@ private struct FileGridCell: View {
     let isDropTargeted: Bool
 
     @LocalState private var thumbnail: NSImage?
+    @LocalState private var isHovered = false
+    @LocalState private var renameDraft = ""
+    @FocusState private var isRenameFocused: Bool
+
+    private var isRenaming: Bool {
+        store.renamingItemID == item.id
+    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -112,7 +119,7 @@ private struct FileGridCell: View {
                 .background(
                     isSelected
                         ? Color.accentColor.opacity(0.22)
-                        : Color.clear,
+                        : (isHovered ? Color.primary.opacity(0.06) : Color.clear),
                     in: RoundedRectangle(cornerRadius: 8)
                 )
                 .overlay(
@@ -120,22 +127,43 @@ private struct FileGridCell: View {
                         .strokeBorder(isDropTargeted ? Color.accentColor : Color.clear, lineWidth: 2)
                 )
 
-            Text(item.name)
-                .font(.system(size: 11.5))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .foregroundStyle(isSelected ? .white : .primary)
-                .background(
-                    isSelected
-                        ? (store.activePaneID == pane.id ? Color.accentColor : Color.secondary)
-                        : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 4)
-                )
+            if isRenaming {
+                TextField("", text: $renameDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11.5))
+                    .multilineTextAlignment(.center)
+                    .focused($isRenameFocused)
+                    .onSubmit {
+                        store.commitInlineRename(item: item, newName: renameDraft)
+                    }
+                    .onExitCommand {
+                        store.cancelInlineRename()
+                    }
+                    .onAppear {
+                        renameDraft = item.name
+                        isRenameFocused = true
+                    }
+            } else {
+                Text(item.name)
+                    .font(.system(size: 11.5))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .foregroundStyle(isSelected ? .white : .primary)
+                    .background(
+                        isSelected
+                            ? (store.activePaneID == pane.id ? Color.accentColor : Color.secondary)
+                            : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 4)
+                    )
+            }
         }
         .frame(width: iconSize + 36)
         .contentShape(Rectangle())
+        .onHover { hovering in
+            isHovered = hovering
+        }
         .gesture(
             TapGesture(count: 2).onEnded {
                 store.openItem(item, in: pane.id)
