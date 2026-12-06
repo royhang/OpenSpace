@@ -124,6 +124,14 @@ public struct PersistenceService: Sendable {
         save(session, to: "session.json")
     }
 
+    public func loadRecentPaths() -> [String] {
+        load("recents.json") ?? []
+    }
+
+    public func saveRecentPaths(_ paths: [String]) {
+        save(paths, to: "recents.json")
+    }
+
     public static func defaultFavorites() -> [FavoriteItem] {
         let home = FileManager.default.homeDirectoryForCurrentUser
         return [

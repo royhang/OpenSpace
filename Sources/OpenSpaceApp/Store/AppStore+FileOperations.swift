@@ -54,6 +54,23 @@ extension AppStore {
         }
     }
 
+    func createNewFile(template: NewFileTemplate, in paneID: UUID? = nil) {
+        let targetID = paneID ?? activePaneID
+        guard let dirURL = pane(for: targetID)?.activeTab.location.localURL else {
+            showToast("当前位置不支持新建模板文件", isError: true)
+            return
+        }
+        do {
+            let created = try fileService.createFile(in: dirURL, template: template)
+            undoStack.append(.create(createdURL: created))
+            loadPane(targetID)
+            selectionByPane[targetID] = [created.standardizedFileURL.path]
+            renamingItemID = created.standardizedFileURL.path
+        } catch {
+            showToast("新建模板文件失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
     func beginInlineRename() {
         let selected = selectedItems(for: activePaneID)
         guard let first = selected.first, case .local = first.source else { return }

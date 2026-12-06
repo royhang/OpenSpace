@@ -59,6 +59,16 @@ struct OpenSpaceApp: App {
             }
             .keyboardShortcut("n", modifiers: [.command, .option])
 
+            Menu("从模板新建文件") {
+                ForEach(NewFileTemplate.allCases) { template in
+                    Button {
+                        store.createNewFile(template: template)
+                    } label: {
+                        Label(template.displayName, systemImage: template.symbolName)
+                    }
+                }
+            }
+
             Divider()
 
             Button("打开所选项目") {
@@ -216,6 +226,13 @@ struct OpenSpaceApp: App {
         }
 
         CommandMenu("前往") {
+            Button("快速跳转...") {
+                store.showQuickJumpSheet = true
+            }
+            .keyboardShortcut("p", modifiers: .command)
+
+            Divider()
+
             Button("后退") { store.goBack() }
                 .keyboardShortcut("[", modifiers: .command)
             Button("前进") { store.goForward() }
@@ -254,6 +271,17 @@ struct OpenSpaceApp: App {
                 store.navigate(to: .local(URL(fileURLWithPath: "/Applications")))
             }
             .keyboardShortcut("a", modifiers: [.command, .shift])
+
+            if !store.recentDirectories.isEmpty {
+                Divider()
+                Menu("最近访问") {
+                    ForEach(store.recentDirectories.prefix(12), id: \.path) { url in
+                        Button(url.path) {
+                            store.navigate(to: .local(url))
+                        }
+                    }
+                }
+            }
         }
 
         CommandMenu("工具") {

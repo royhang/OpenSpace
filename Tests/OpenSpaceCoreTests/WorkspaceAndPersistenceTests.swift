@@ -110,5 +110,9 @@ struct WorkspaceAndPersistenceTests {
         """
         try Data(legacyJSON.utf8).write(to: dir.appendingPathComponent("session.json"))
         #expect(service.loadSession() == nil)
+
+        let recents = ["/Users/demo/Projects", "/Users/demo/Downloads"]
+        service.saveRecentPaths(recents)
+        #expect(service.loadRecentPaths() == recents)
     }
 }

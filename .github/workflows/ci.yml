@@ -1,0 +1,28 @@
+name: OpenSpace CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Swift version
+        run: swift --version
+
+      - name: Build OpenSpace
+        run: swift build
+
+      - name: Run Swift Testing suite
+        run: swift test --disable-xctest --enable-swift-testing
+
+      - name: Verify app bundle script
+        run: bash scripts/bundle_app.sh --debug

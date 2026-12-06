@@ -191,6 +191,7 @@ struct SearchOverlayView: View {
     private func runSearch() {
         searchTask?.cancel()
         errorMessage = nil
+        results = []
         isSearching = true
 
         let extensions = extensionsText
@@ -216,11 +217,13 @@ struct SearchOverlayView: View {
 
         searchTask = Task {
             do {
-                let found = try await Task.detached(priority: .userInitiated) {
-                    try await svc.recursiveSearch(in: root, query: query)
-                }.value
+                for try await batch in svc.recursiveSearchStream(in: root, query: query, batchSize: 25) {
+                    guard !Task.isCancelled else { return }
+                    results.append(contentsOf: batch)
+                }
                 guard !Task.isCancelled else { return }
-                results = found
+                isSearching = false
+            } catch is CancellationError {
                 isSearching = false
             } catch {
                 guard !Task.isCancelled else { return }

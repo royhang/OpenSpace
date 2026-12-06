@@ -72,4 +72,29 @@ struct SearchAndFolderSizeTests {
         let updatedSize = await service.calculateSize(of: root)
         #expect(updatedSize > firstSize)
     }
+
+    @Test("Streaming recursive search yields matches across incremental batches")
+    func streamingSearchBatches() async throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        for i in 1...7 {
+            try Data("item \(i)".utf8).write(to: root.appendingPathComponent("note_\(i).md"))
+        }
+
+        let search = SearchService()
+        var batchCount = 0
+        var allNames: [String] = []
+        for try await batch in search.recursiveSearchStream(
+            in: root,
+            query: SearchQuery(extensions: ["md"]),
+            batchSize: 3
+        ) {
+            batchCount += 1
+            allNames.append(contentsOf: batch.map(\.name))
+        }
+
+        #expect(batchCount >= 2)
+        #expect(allNames.count == 7)
+    }
 }

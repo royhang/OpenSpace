@@ -55,85 +55,136 @@ public struct SearchService: Sendable {
         }
     }
 
+    /// Streams matching items in batches so large directory searches populate results immediately.
+    public func recursiveSearchStream(
+        in root: URL,
+        query: SearchQuery,
+        batchSize: Int = 25
+    ) -> AsyncThrowingStream<[FileItem], Error> {
+        AsyncThrowingStream { continuation in
+            let worker = Task.detached(priority: .userInitiated) {
+                do {
+                    if query.useSpotlight,
+                       !query.isRegex,
+                       !query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                       query.extensions.isEmpty,
+                       query.minSizeBytes == nil,
+                       query.maxSizeBytes == nil,
+                       query.modifiedAfter == nil {
+                        if let spotlightItems = try? await spotlightSearch(
+                            in: root,
+                            text: query.text,
+                            includeHidden: query.includeHidden,
+                            maxResults: query.maxResults
+                        ), !spotlightItems.isEmpty {
+                            continuation.yield(spotlightItems)
+                            continuation.finish()
+                            return
+                        }
+                    }
+
+                    let compiledRegex: NSRegularExpression?
+                    if query.isRegex && !query.text.isEmpty {
+                        let options: NSRegularExpression.Options = query.caseSensitive ? [] : [.caseInsensitive]
+                        compiledRegex = try NSRegularExpression(pattern: query.text, options: options)
+                    } else {
+                        compiledRegex = nil
+                    }
+
+                    let normalizedExtensions = Set(
+                        query.extensions
+                            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased() }
+                            .filter { !$0.isEmpty }
+                    )
+
+                    let options: FileManager.DirectoryEnumerationOptions = query.includeHidden ? [] : [.skipsHiddenFiles]
+                    guard let enumerator = FileManager.default.enumerator(
+                        at: root,
+                        includingPropertiesForKeys: FileSystemService.resourceKeys,
+                        options: options,
+                        errorHandler: { _, _ in true }
+                    ) else {
+                        continuation.finish()
+                        return
+                    }
+
+                    var batch: [FileItem] = []
+                    var totalEmitted = 0
+                    var visited = 0
+                    let chunk = max(1, batchSize)
+
+                    while let url = enumerator.nextObject() as? URL {
+                        visited += 1
+                        if visited % 128 == 0 {
+                            try Task.checkCancellation()
+                        }
+
+                        let item = fileService.makeFileItem(from: url)
+                        if !matches(item: item, query: query, normalizedExtensions: normalizedExtensions, regex: compiledRegex) {
+                            continue
+                        }
+
+                        batch.append(item)
+                        totalEmitted += 1
+                        if batch.count >= chunk {
+                            continuation.yield(batch)
+                            batch.removeAll(keepingCapacity: true)
+                        }
+                        if totalEmitted >= query.maxResults {
+                            break
+                        }
+                    }
+
+                    if !batch.isEmpty {
+                        continuation.yield(batch)
+                    }
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+
+            continuation.onTermination = { _ in
+                worker.cancel()
+            }
+        }
+    }
+
     public func recursiveSearch(in root: URL, query: SearchQuery) async throws -> [FileItem] {
-        if query.useSpotlight,
-           !query.isRegex,
-           !query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           query.extensions.isEmpty,
-           query.minSizeBytes == nil,
-           query.maxSizeBytes == nil,
-           query.modifiedAfter == nil {
-            if let spotlightItems = try? await spotlightSearch(in: root, text: query.text, includeHidden: query.includeHidden, maxResults: query.maxResults),
-               !spotlightItems.isEmpty {
-                return spotlightItems
-            }
+        var collected: [FileItem] = []
+        for try await batch in recursiveSearchStream(in: root, query: query, batchSize: 100) {
+            collected.append(contentsOf: batch)
         }
+        return collected
+    }
 
-        let normalizedExtensions = Set(
-            query.extensions
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased() }
-                .filter { !$0.isEmpty }
-        )
-
-        let compiledRegex: NSRegularExpression?
-        if query.isRegex && !query.text.isEmpty {
-            let options: NSRegularExpression.Options = query.caseSensitive ? [] : [.caseInsensitive]
-            compiledRegex = try NSRegularExpression(pattern: query.text, options: options)
-        } else {
-            compiledRegex = nil
+    private func matches(
+        item: FileItem,
+        query: SearchQuery,
+        normalizedExtensions: Set<String>,
+        regex: NSRegularExpression?
+    ) -> Bool {
+        if !query.includeHidden && item.isHidden {
+            return false
         }
-
-        let options: FileManager.DirectoryEnumerationOptions = query.includeHidden ? [] : [.skipsHiddenFiles]
-        guard let enumerator = FileManager.default.enumerator(
-            at: root,
-            includingPropertiesForKeys: FileSystemService.resourceKeys,
-            options: options,
-            errorHandler: { _, _ in true }
-        ) else {
-            return []
+        if !matchesText(name: item.name, query: query, regex: regex) {
+            return false
         }
-
-        var results: [FileItem] = []
-        var visited = 0
-
-        while let url = enumerator.nextObject() as? URL {
-            visited += 1
-            if visited % 128 == 0 {
-                try Task.checkCancellation()
-            }
-
-            let item = fileService.makeFileItem(from: url)
-            if !query.includeHidden && item.isHidden {
-                continue
-            }
-
-            if !matchesText(name: item.name, query: query, regex: compiledRegex) {
-                continue
-            }
-
-            if !normalizedExtensions.isEmpty && !normalizedExtensions.contains(item.fileExtension) {
-                continue
-            }
-
-            if let minSize = query.minSizeBytes {
-                guard let size = item.size, size >= minSize else { continue }
-            }
-
-            if let maxSize = query.maxSizeBytes {
-                guard let size = item.size, size <= maxSize else { continue }
-            }
-
-            if let modifiedAfter = query.modifiedAfter {
-                guard let mod = item.modificationDate, mod >= modifiedAfter else { continue }
-            }
-
-            results.append(item)
-            if results.count >= query.maxResults {
-                break
-            }
+        if !normalizedExtensions.isEmpty && !normalizedExtensions.contains(item.fileExtension) {
+            return false
         }
-
-        return results
+        if let minSize = query.minSizeBytes {
+            guard let size = item.size, size >= minSize else { return false }
+        }
+        if let maxSize = query.maxSizeBytes {
+            guard let size = item.size, size <= maxSize else { return false }
+        }
+        if let modifiedAfter = query.modifiedAfter {
+            guard let mod = item.modificationDate, mod >= modifiedAfter else { return false }
+        }
+        return true
     }
 
     private func matchesText(name: String, query: SearchQuery, regex: NSRegularExpression?) -> Bool {

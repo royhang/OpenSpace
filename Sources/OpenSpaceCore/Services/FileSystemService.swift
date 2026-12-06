@@ -266,6 +266,15 @@ public struct FileSystemService: Sendable {
         return target
     }
 
+    public func createFile(in parent: URL, template: NewFileTemplate) throws -> URL {
+        let data = Data(template.defaultContent.utf8)
+        let url = try createFile(in: parent, preferredName: template.defaultFilename, content: data)
+        if template.isExecutable {
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+        return url
+    }
+
     public func rename(itemAt url: URL, to newName: String) throws -> URL {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != ".", trimmed != "..", !trimmed.contains("/") else {

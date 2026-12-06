@@ -133,6 +133,14 @@ struct MainWindowView: View {
 
                 Menu {
                     Button {
+                        store.showQuickJumpSheet = true
+                    } label: {
+                        Label("快速跳转... (⌘P)", systemImage: "bolt.circle")
+                    }
+
+                    Divider()
+
+                    Button {
                         store.showBatchRenameSheet = true
                     } label: {
                         Label("批量重命名...", systemImage: "character.cursor.ibeam")
@@ -205,6 +213,9 @@ struct MainWindowView: View {
         }
         .sheet(isPresented: $store.showSearchSheet) {
             SearchOverlayView(store: store)
+        }
+        .sheet(isPresented: $store.showQuickJumpSheet) {
+            QuickJumpSheet(store: store)
         }
         .sheet(isPresented: $store.showWorkspaceSheet) {
             WorkspaceManagerSheet(store: store)
@@ -288,6 +299,21 @@ struct MainWindowView: View {
             if event.keyCode == 125 && flags.isEmpty {
                 store.moveSelection(delta: 1)
                 return nil
+            }
+
+            // Left / Right arrows -> Navigate columns in Column view
+            if store.activePane.activeTab.viewMode == .column && flags.isEmpty {
+                if event.keyCode == 123 { // Left -> parent
+                    store.goUp()
+                    return nil
+                }
+                if event.keyCode == 124 { // Right -> enter selected folder
+                    if let first = store.selectedItems(for: store.activePaneID).first,
+                       first.isNavigableFolder || first.isArchive {
+                        store.openItem(first, in: store.activePaneID)
+                        return nil
+                    }
+                }
             }
 
             // Tab -> Switch active pane when no modifiers are held

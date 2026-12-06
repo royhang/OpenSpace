@@ -213,21 +213,22 @@ struct FilePaneView: View {
                             }
                         }
                     }
+                    Button {
+                        store.addTab(in: pane.id)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 5)
+                            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                    .help("新建标签页 (⌘T)")
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 4)
             }
-
-            Button {
-                store.addTab(in: pane.id)
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 11, weight: .semibold))
-                    .padding(5)
-            }
-            .buttonStyle(.plain)
-            .help("新建标签页 (⌘T)")
-            .padding(.trailing, 4)
         }
         .background(Color(nsColor: .windowBackgroundColor).opacity(0.75))
     }
@@ -353,6 +354,15 @@ struct FilePaneView: View {
             Menu {
                 Button("新建文件夹") { store.createNewFolder(in: pane.id) }
                 Button("新建空白文件") { store.createNewFile(in: pane.id) }
+                Menu("从模板新建文件") {
+                    ForEach(NewFileTemplate.allCases) { template in
+                        Button {
+                            store.createNewFile(template: template, in: pane.id)
+                        } label: {
+                            Label(template.displayName, systemImage: template.symbolName)
+                        }
+                    }
+                }
                 Divider()
                 Button("计算文件夹体积") { store.calculateFolderSizes(for: pane.id) }
                 Button("在终端中打开") {

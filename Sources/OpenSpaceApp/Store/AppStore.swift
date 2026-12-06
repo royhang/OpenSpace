@@ -46,6 +46,7 @@ final class AppStore {
     var mountedVolumes: [MountedVolumeInfo] = []
     var remoteProfiles: [RemoteConnectionProfile] = []
     var stashItems: [StashItem] = []
+    var recentDirectories: [URL] = []
     var settings: AppSettings = AppSettings()
 
     // MARK: - Clipboard, Dragging, Transfers & Undo
@@ -63,6 +64,7 @@ final class AppStore {
     var showFolderSyncSheet: Bool = false
     var showRemoteManagerSheet: Bool = false
     var showSearchSheet: Bool = false
+    var showQuickJumpSheet: Bool = false
     var showWorkspaceSheet: Bool = false
     var showTransferPopover: Bool = false
     var inspectorItem: FileItem?
@@ -96,6 +98,9 @@ final class AppStore {
         self.workspaces = persistence.loadWorkspaces()
         self.remoteProfiles = persistence.loadRemotes()
         self.stashItems = persistence.loadStash()
+        self.recentDirectories = persistence.loadRecentPaths()
+            .map { URL(fileURLWithPath: $0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
 
         let home = FileManager.default.homeDirectoryForCurrentUser
         let desktop = home.appendingPathComponent("Desktop")

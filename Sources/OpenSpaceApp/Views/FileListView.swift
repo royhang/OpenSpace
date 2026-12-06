@@ -110,8 +110,9 @@ final class NameTableCellView: NSTableCellView {
     let iconView = NSImageView()
     let nameField = NSTextField()
     let symlinkBadge = NSImageView()
-    private let tagStack = NSStackView()
+    private let trailingStack = NSStackView()
     private var tagDotViews: [NSView] = []
+    private var isHiddenItem = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -121,6 +122,12 @@ final class NameTableCellView: NSTableCellView {
     required init?(coder: NSCoder) {
         super.init(coder: coder)
         setupSubviews()
+    }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet {
+            applyContrastColors()
+        }
     }
 
     private func setupSubviews() {
@@ -141,10 +148,16 @@ final class NameTableCellView: NSTableCellView {
         symlinkBadge.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 9, weight: .regular)
         symlinkBadge.contentTintColor = .secondaryLabelColor
         symlinkBadge.isHidden = true
+        NSLayoutConstraint.activate([
+            symlinkBadge.widthAnchor.constraint(equalToConstant: 11),
+            symlinkBadge.heightAnchor.constraint(equalToConstant: 11)
+        ])
 
-        tagStack.translatesAutoresizingMaskIntoConstraints = false
-        tagStack.orientation = .horizontal
-        tagStack.spacing = 3
+        trailingStack.translatesAutoresizingMaskIntoConstraints = false
+        trailingStack.orientation = .horizontal
+        trailingStack.alignment = .centerY
+        trailingStack.spacing = 4
+        trailingStack.addArrangedSubview(symlinkBadge)
 
         for _ in 0..<3 {
             let dot = NSView()
@@ -157,17 +170,18 @@ final class NameTableCellView: NSTableCellView {
             ])
             dot.isHidden = true
             tagDotViews.append(dot)
-            tagStack.addArrangedSubview(dot)
+            trailingStack.addArrangedSubview(dot)
         }
+
+        self.imageView = iconView
+        self.textField = nameField
 
         addSubview(iconView)
         addSubview(nameField)
-        addSubview(symlinkBadge)
-        addSubview(tagStack)
+        addSubview(trailingStack)
 
         nameField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        tagStack.setContentCompressionResistancePriority(.required, for: .horizontal)
-        symlinkBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
+        trailingStack.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         NSLayoutConstraint.activate([
             iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
@@ -178,21 +192,16 @@ final class NameTableCellView: NSTableCellView {
             nameField.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 7),
             nameField.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            symlinkBadge.leadingAnchor.constraint(equalTo: nameField.trailingAnchor, constant: 4),
-            symlinkBadge.centerYAnchor.constraint(equalTo: centerYAnchor),
-            symlinkBadge.widthAnchor.constraint(equalToConstant: 11),
-            symlinkBadge.heightAnchor.constraint(equalToConstant: 11),
-
-            tagStack.leadingAnchor.constraint(equalTo: symlinkBadge.trailingAnchor, constant: 4),
-            tagStack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -4),
-            tagStack.centerYAnchor.constraint(equalTo: centerYAnchor)
+            trailingStack.leadingAnchor.constraint(equalTo: nameField.trailingAnchor, constant: 5),
+            trailingStack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -4),
+            trailingStack.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
     }
 
     func configure(with item: FileItem, icon: NSImage) {
+        isHiddenItem = item.isHidden
         iconView.image = icon
         nameField.stringValue = item.name
-        nameField.textColor = item.isHidden ? .secondaryLabelColor : .labelColor
         symlinkBadge.isHidden = !item.isSymlink
 
         let visibleTags = Array(item.tagNames.prefix(3))
@@ -204,7 +213,16 @@ final class NameTableCellView: NSTableCellView {
                 dot.isHidden = true
             }
         }
-        tagStack.isHidden = visibleTags.isEmpty
+        trailingStack.isHidden = !item.isSymlink && visibleTags.isEmpty
+        applyContrastColors()
+    }
+
+    private func applyContrastColors() {
+        let emphasized = backgroundStyle == .emphasized
+        if !nameField.isEditable {
+            nameField.textColor = emphasized ? .white : (isHiddenItem ? .secondaryLabelColor : .labelColor)
+        }
+        symlinkBadge.contentTintColor = emphasized ? .white.withAlphaComponent(0.88) : .secondaryLabelColor
     }
 
     func beginEditing(item: FileItem, delegate: NSTextFieldDelegate) {
@@ -214,6 +232,7 @@ final class NameTableCellView: NSTableCellView {
         nameField.isBezeled = true
         nameField.bezelStyle = .roundedBezel
         nameField.drawsBackground = true
+        nameField.textColor = .labelColor
         nameField.stringValue = item.name
         window?.makeFirstResponder(nameField)
 
@@ -233,6 +252,7 @@ final class NameTableCellView: NSTableCellView {
         nameField.isSelectable = false
         nameField.isBezeled = false
         nameField.drawsBackground = false
+        applyContrastColors()
     }
 
     private static func nsColor(forTag tagName: String) -> NSColor {
@@ -245,6 +265,17 @@ final class NameTableCellView: NSTableCellView {
         case "紫色", "purple": return .systemPurple
         case "灰色", "gray", "grey": return .systemGray
         default: return .controlAccentColor
+        }
+    }
+}
+
+@MainActor
+final class SecondaryTextCellView: NSTableCellView {
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet {
+            textField?.textColor = backgroundStyle == .emphasized
+                ? .white.withAlphaComponent(0.88)
+                : .secondaryLabelColor
         }
     }
 }
@@ -328,6 +359,8 @@ private struct NativeFileTableRepresentable: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.tableView = tableView
         coordinator.scrollView = scrollView
+        coordinator.restoreColumnWidths()
+        coordinator.installHeaderMenu()
 
         tableView.dataSource = coordinator
         tableView.delegate = coordinator
@@ -378,7 +411,7 @@ private struct NativeFileTableRepresentable: NSViewRepresentable {
     // MARK: - Coordinator
 
     @MainActor
-    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
         enum ColID {
             static let name = NSUserInterfaceItemIdentifier("name")
             static let size = NSUserInterfaceItemIdentifier("size")
@@ -403,7 +436,14 @@ private struct NativeFileTableRepresentable: NSViewRepresentable {
         private var lastDataSignature: Int = 0
         private var lastSortConfig: SortDescriptorConfig?
         private var activeRenamingID: String?
+        private var isAdjustingColumns = false
         nonisolated(unsafe) private var frameObserver: NSObjectProtocol?
+
+        private static let defaultWidths: [String: CGFloat] = [
+            "size": 82,
+            "dateModified": 136,
+            "kind": 104
+        ]
 
         init(store: AppStore, paneID: UUID) {
             self.store = store
@@ -414,6 +454,25 @@ private struct NativeFileTableRepresentable: NSViewRepresentable {
             if let frameObserver {
                 NotificationCenter.default.removeObserver(frameObserver)
             }
+        }
+
+        func restoreColumnWidths() {
+            guard let tableView else { return }
+            isAdjustingColumns = true
+            for col in tableView.tableColumns where col.identifier != ColID.name {
+                let saved = UserDefaults.standard.double(forKey: "OpenSpace.colWidth.\(col.identifier.rawValue)")
+                if saved >= col.minWidth && saved <= col.maxWidth {
+                    col.width = saved
+                }
+            }
+            isAdjustingColumns = false
+        }
+
+        func installHeaderMenu() {
+            guard let headerView = tableView?.headerView else { return }
+            let menu = NSMenu(title: "显示列")
+            menu.delegate = self
+            headerView.menu = menu
         }
 
         func observeFrameChanges(on scrollView: NSScrollView) {
@@ -481,14 +540,31 @@ private struct NativeFileTableRepresentable: NSViewRepresentable {
             let width = scrollView.contentSize.width
             guard width > 0 else { return }
 
+            isAdjustingColumns = true
             let kindCol = tableView.tableColumn(withIdentifier: ColID.kind)
             let dateCol = tableView.tableColumn(withIdentifier: ColID.dateModified)
             let sizeCol = tableView.tableColumn(withIdentifier: ColID.size)
 
-            kindCol?.isHidden = width < 520
-            dateCol?.isHidden = width < 380
-            sizeCol?.isHidden = width < 260
+            kindCol?.isHidden = effectiveHidden(id: ColID.kind.rawValue, autoHidden: width < 520)
+            dateCol?.isHidden = effectiveHidden(id: ColID.dateModified.rawValue, autoHidden: width < 380)
+            sizeCol?.isHidden = effectiveHidden(id: ColID.size.rawValue, autoHidden: width < 260)
             tableView.sizeLastColumnToFit()
+            isAdjustingColumns = false
+        }
+
+        private func effectiveHidden(id: String, autoHidden: Bool) -> Bool {
+            let key = "OpenSpace.colVis.\(id)"
+            if let forced = UserDefaults.standard.object(forKey: key) as? Bool {
+                return !forced || autoHidden
+            }
+            return autoHidden
+        }
+
+        func tableViewColumnDidResize(_ notification: Notification) {
+            guard !isAdjustingColumns,
+                  let col = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
+                  col.identifier != ColID.name else { return }
+            UserDefaults.standard.set(Double(col.width), forKey: "OpenSpace.colWidth.\(col.identifier.rawValue)")
         }
 
         private func updateSortIndicator(_ config: SortDescriptorConfig) {
@@ -689,14 +765,14 @@ private struct NativeFileTableRepresentable: NSViewRepresentable {
             }
         }
 
-        private func makeTextCell(in tableView: NSTableView, alignment: NSTextAlignment, tabular: Bool) -> NSTableCellView {
-            if let existing = tableView.makeView(withIdentifier: CellID.text, owner: self) as? NSTableCellView,
+        private func makeTextCell(in tableView: NSTableView, alignment: NSTextAlignment, tabular: Bool) -> SecondaryTextCellView {
+            if let existing = tableView.makeView(withIdentifier: CellID.text, owner: self) as? SecondaryTextCellView,
                let field = existing.textField {
                 field.alignment = alignment
                 field.font = tabular ? .monospacedDigitSystemFont(ofSize: 12, weight: .regular) : .systemFont(ofSize: 12)
                 return existing
             }
-            let cell = NSTableCellView()
+            let cell = SecondaryTextCellView()
             cell.identifier = CellID.text
             let field = NSTextField(labelWithString: "")
             field.translatesAutoresizingMaskIntoConstraints = false
@@ -754,6 +830,15 @@ private struct NativeFileTableRepresentable: NSViewRepresentable {
             guard let clickedRow, items.indices.contains(clickedRow) else {
                 menu.addItem(makeMenuItem("新建文件夹", action: #selector(ctxNewFolder)))
                 menu.addItem(makeMenuItem("新建空白文件", action: #selector(ctxNewFile)))
+
+                let templateMenuItem = NSMenuItem(title: "从模板新建文件", action: nil, keyEquivalent: "")
+                let templateSubmenu = NSMenu()
+                for template in NewFileTemplate.allCases {
+                    templateSubmenu.addItem(makeMenuItem(template.displayName, action: #selector(ctxNewTemplateFile), object: template.rawValue))
+                }
+                templateMenuItem.submenu = templateSubmenu
+                menu.addItem(templateMenuItem)
+
                 menu.addItem(.separator())
                 menu.addItem(makeMenuItem("粘贴", action: #selector(ctxPaste)))
                 menu.addItem(makeMenuItem("移动项目到这里", action: #selector(ctxMovePaste)))
@@ -823,8 +908,47 @@ private struct NativeFileTableRepresentable: NSViewRepresentable {
             return mi
         }
 
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            guard menu === tableView?.headerView?.menu else { return }
+            menu.removeAllItems()
+            let columns: [(id: String, title: String)] = [
+                (ColID.size.rawValue, "大小"),
+                (ColID.dateModified.rawValue, "修改日期"),
+                (ColID.kind.rawValue, "种类")
+            ]
+            for (id, title) in columns {
+                let item = makeMenuItem(title, action: #selector(ctxToggleColumn), object: id)
+                let isEnabled = (UserDefaults.standard.object(forKey: "OpenSpace.colVis.\(id)") as? Bool) ?? true
+                item.state = isEnabled ? .on : .off
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+            menu.addItem(makeMenuItem("重置默认列宽与可见性", action: #selector(ctxResetColumns)))
+        }
+
         @objc private func ctxNewFolder() { store.createNewFolder(in: paneID) }
         @objc private func ctxNewFile() { store.createNewFile(in: paneID) }
+        @objc private func ctxNewTemplateFile(_ sender: NSMenuItem) {
+            if let raw = sender.representedObject as? String,
+               let template = NewFileTemplate(rawValue: raw) {
+                store.createNewFile(template: template, in: paneID)
+            }
+        }
+        @objc private func ctxToggleColumn(_ sender: NSMenuItem) {
+            guard let id = sender.representedObject as? String else { return }
+            let key = "OpenSpace.colVis.\(id)"
+            let current = (UserDefaults.standard.object(forKey: key) as? Bool) ?? true
+            UserDefaults.standard.set(!current, forKey: key)
+            updateResponsiveColumns()
+        }
+        @objc private func ctxResetColumns() {
+            for (id, width) in Self.defaultWidths {
+                UserDefaults.standard.removeObject(forKey: "OpenSpace.colVis.\(id)")
+                UserDefaults.standard.set(Double(width), forKey: "OpenSpace.colWidth.\(id)")
+                tableView?.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(id))?.width = width
+            }
+            updateResponsiveColumns()
+        }
         @objc private func ctxPaste() { store.focusPane(paneID); store.pasteIntoActivePane(forceMove: false) }
         @objc private func ctxMovePaste() { store.focusPane(paneID); store.pasteIntoActivePane(forceMove: true) }
         @objc private func ctxOpenTerminal() { store.focusPane(paneID); store.openActiveInTerminal() }

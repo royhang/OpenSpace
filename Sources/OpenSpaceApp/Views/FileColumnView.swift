@@ -29,30 +29,45 @@ struct FileColumnView: View {
     }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: true) {
-            HStack(spacing: 0) {
-                ForEach(Array(columnDirectories.enumerated()), id: \.element) { index, dirURL in
-                    let isLast = index == columnDirectories.count - 1
-                    let nextDir = isLast ? nil : columnDirectories[index + 1]
-                    let columnItems = isLast ? store.filteredItems(for: pane.id) : (columnCache[dirURL] ?? [])
+        ScrollViewReader { scrollProxy in
+            ScrollView(.horizontal, showsIndicators: true) {
+                HStack(spacing: 0) {
+                    ForEach(Array(columnDirectories.enumerated()), id: \.element) { index, dirURL in
+                        let isLast = index == columnDirectories.count - 1
+                        let nextDir = isLast ? nil : columnDirectories[index + 1]
+                        let columnItems = isLast ? store.filteredItems(for: pane.id) : (columnCache[dirURL] ?? [])
 
-                    columnList(
-                        directory: dirURL,
-                        items: columnItems,
-                        highlightedChildURL: nextDir,
-                        isLeafColumn: isLast
-                    )
-                    .frame(width: 215)
-                    Divider()
+                        columnList(
+                            directory: dirURL,
+                            items: columnItems,
+                            highlightedChildURL: nextDir,
+                            isLeafColumn: isLast
+                        )
+                        .frame(width: 220)
+                        .id(dirURL.path)
+                        Divider()
+                    }
+
+                    // Preview column when a non-folder or single item is selected
+                    if let previewItem = selectedFileForPreview {
+                        columnPreviewCard(item: previewItem)
+                            .frame(width: 240)
+                            .id("__preview__")
+                    }
                 }
-
-                // Preview column when a non-folder or single item is selected
-                if let previewItem = selectedFileForPreview {
-                    columnPreviewCard(item: previewItem)
-                        .frame(width: 230)
+                .frame(maxHeight: .infinity)
+            }
+            .onChange(of: currentURL.path) { _, newPath in
+                withAnimation(.easeOut(duration: 0.16)) {
+                    scrollProxy.scrollTo(selectedFileForPreview != nil ? "__preview__" : newPath, anchor: .trailing)
                 }
             }
-            .frame(maxHeight: .infinity)
+            .onChange(of: selectedFileForPreview?.id) { _, newID in
+                let target = newID != nil ? "__preview__" : currentURL.path
+                withAnimation(.easeOut(duration: 0.16)) {
+                    scrollProxy.scrollTo(target, anchor: .trailing)
+                }
+            }
         }
         .task(id: currentURL.path) {
             await loadAncestorColumns()
@@ -130,7 +145,9 @@ struct FileColumnView: View {
 
         var loaded: [URL: [FileItem]] = [:]
         for dir in dirs {
-            if let entries = try? await Task.detached(priority: .userInitiated, operation: {
+            if let existing = columnCache[dir] {
+                loaded[dir] = existing
+            } else if let entries = try? await Task.detached(priority: .userInitiated, operation: {
                 try fileSvc.listDirectory(at: dir, showHidden: showHidden, sort: sort)
             }).value {
                 loaded[dir] = entries

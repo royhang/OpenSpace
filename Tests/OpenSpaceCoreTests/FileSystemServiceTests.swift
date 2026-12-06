@@ -165,4 +165,25 @@ struct FileSystemServiceTests {
             #expect(!FileManager.default.fileExists(atPath: dst.appendingPathComponent("fresh.txt").path))
         }
     }
+
+    @Test("Creates files from built-in templates with unique names and executable permissions")
+    func createFileFromTemplates() throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let service = FileSystemService()
+        let mdURL = try service.createFile(in: root, template: .markdown)
+        #expect(mdURL.lastPathComponent == "未命名.md")
+        #expect(try String(contentsOf: mdURL, encoding: .utf8).hasPrefix("# 标题"))
+
+        let jsonURL = try service.createFile(in: root, template: .json)
+        #expect(jsonURL.lastPathComponent == "data.json")
+        #expect(try String(contentsOf: jsonURL, encoding: .utf8).contains("{"))
+
+        let shURL = try service.createFile(in: root, template: .shellScript)
+        #expect(shURL.lastPathComponent == "script.sh")
+        let attrs = try FileManager.default.attributesOfItem(atPath: shURL.path)
+        let posix = (attrs[.posixPermissions] as? NSNumber)?.intValue ?? 0
+        #expect((posix & 0o100) != 0)
+    }
 }

@@ -21,8 +21,21 @@ extension AppStore {
         selectionByPane[targetID] = []
         lastAnchorByPane[targetID] = nil
         renamingItemID = nil
+        if case .local(let localURL) = location {
+            recordRecentDirectory(localURL)
+        }
         saveSession()
         loadPane(targetID)
+    }
+
+    func recordRecentDirectory(_ url: URL) {
+        let std = url.standardizedFileURL
+        recentDirectories.removeAll { $0.standardizedFileURL.path == std.path }
+        recentDirectories.insert(std, at: 0)
+        if recentDirectories.count > 20 {
+            recentDirectories = Array(recentDirectories.prefix(20))
+        }
+        persistence.saveRecentPaths(recentDirectories.map(\.path))
     }
 
     func navigateToPathString(_ rawPath: String, in paneID: UUID) {
