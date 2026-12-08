@@ -131,87 +131,7 @@ struct FilePaneView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(pane.tabs) { tab in
-                        let isTabSelected = tab.id == pane.activeTabID
-                        HStack(spacing: 5) {
-                            Image(systemName: tabIcon(for: tab.location))
-                                .font(.system(size: 11))
-                                .foregroundStyle(isTabSelected ? Color.accentColor : .secondary)
-
-                            if tab.isLocked {
-                                Image(systemName: "lock.fill")
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(.orange)
-                            }
-
-                            Text(tab.title)
-                                .font(.system(size: 12, weight: isTabSelected ? .semibold : .regular))
-                                .lineLimit(1)
-
-                            if pane.tabs.count > 1 && !tab.isLocked {
-                                Button {
-                                    store.closeTab(tab.id, in: pane.id)
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(
-                            isTabSelected
-                                ? Color(nsColor: .controlBackgroundColor)
-                                : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 6)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .strokeBorder(
-                                    dropTargetedTabID == tab.id
-                                        ? Color.accentColor
-                                        : (isTabSelected ? Color.secondary.opacity(0.25) : Color.clear),
-                                    lineWidth: dropTargetedTabID == tab.id ? 1.5 : 0.5
-                                )
-                        )
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            store.selectTab(tab.id, in: pane.id)
-                        }
-                        .onDrop(of: [.fileURL], isTargeted: Binding(
-                            get: { dropTargetedTabID == tab.id },
-                            set: { targeted in
-                                dropTargetedTabID = targeted ? tab.id : (dropTargetedTabID == tab.id ? nil : dropTargetedTabID)
-                            }
-                        )) { providers in
-                            guard let targetDir = tab.location.localURL else { return false }
-                            let isCopy = NSEvent.modifierFlags.contains(.option)
-                            let fallback = store.draggingURLs
-                            loadDroppedFileURLs(from: providers) { urls in
-                                let finalURLs = urls.isEmpty ? fallback : urls
-                                store.handleDrop(urls: finalURLs, ontoDestination: targetDir, inPaneID: pane.id, isCopy: isCopy)
-                                store.draggingURLs = []
-                            }
-                            return true
-                        }
-                        .contextMenu {
-                            Button(tab.isLocked ? "解锁标签页" : "锁定标签页") {
-                                store.toggleTabLock(tab.id, in: pane.id)
-                            }
-                            Button("复制标签页") {
-                                store.duplicateTab(tab.id, in: pane.id)
-                            }
-                            Divider()
-                            Button("关闭其他未锁定标签页") {
-                                store.closeOtherTabs(keeping: tab.id, in: pane.id)
-                            }
-                            if pane.tabs.count > 1 && !tab.isLocked {
-                                Button("关闭标签页", role: .destructive) {
-                                    store.closeTab(tab.id, in: pane.id)
-                                }
-                            }
-                        }
+                        tabChip(for: tab)
                     }
                     Button {
                         store.addTab(in: pane.id)
@@ -231,6 +151,105 @@ struct FilePaneView: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor).opacity(0.75))
+    }
+
+    private func tabChip(for tab: TabState) -> some View {
+        let isTabSelected = tab.id == pane.activeTabID
+        let isDropTargeted = Binding<Bool>(
+            get: { dropTargetedTabID == tab.id },
+            set: { targeted in
+                if targeted {
+                    dropTargetedTabID = tab.id
+                } else if dropTargetedTabID == tab.id {
+                    dropTargetedTabID = nil
+                }
+            }
+        )
+
+        return HStack(spacing: 5) {
+            Image(systemName: tabIcon(for: tab.location))
+                .font(.system(size: 11))
+                .foregroundStyle(isTabSelected ? Color.accentColor : Color.secondary)
+
+            if tab.isLocked {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.orange)
+            }
+
+            Text(tab.title)
+                .font(.system(size: 12, weight: isTabSelected ? .semibold : .regular))
+                .lineLimit(1)
+
+            if pane.tabs.count > 1 && !tab.isLocked {
+                Button {
+                    store.closeTab(tab.id, in: pane.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(
+            isTabSelected
+                ? Color(nsColor: .controlBackgroundColor)
+                : Color.clear,
+            in: RoundedRectangle(cornerRadius: 6)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(
+                    dropTargetedTabID == tab.id
+                        ? Color.accentColor
+                        : (isTabSelected ? Color.secondary.opacity(0.25) : Color.clear),
+                    lineWidth: dropTargetedTabID == tab.id ? 1.5 : 0.5
+                )
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            store.selectTab(tab.id, in: pane.id)
+        }
+        .onDrop(of: [.fileURL], isTargeted: isDropTargeted) { providers in
+            handleTabDrop(providers, on: tab)
+        }
+        .contextMenu {
+            tabContextMenu(for: tab)
+        }
+    }
+
+    private func handleTabDrop(_ providers: [NSItemProvider], on tab: TabState) -> Bool {
+        guard let targetDir = tab.location.localURL else { return false }
+        let isCopy = NSEvent.modifierFlags.contains(.option)
+        let fallback = store.draggingURLs
+        loadDroppedFileURLs(from: providers) { urls in
+            let finalURLs = urls.isEmpty ? fallback : urls
+            store.handleDrop(urls: finalURLs, ontoDestination: targetDir, inPaneID: pane.id, isCopy: isCopy)
+            store.draggingURLs = []
+        }
+        return true
+    }
+
+    @ViewBuilder
+    private func tabContextMenu(for tab: TabState) -> some View {
+        Button(tab.isLocked ? "解锁标签页" : "锁定标签页") {
+            store.toggleTabLock(tab.id, in: pane.id)
+        }
+        Button("复制标签页") {
+            store.duplicateTab(tab.id, in: pane.id)
+        }
+        Divider()
+        Button("关闭其他未锁定标签页") {
+            store.closeOtherTabs(keeping: tab.id, in: pane.id)
+        }
+        if pane.tabs.count > 1 && !tab.isLocked {
+            Button("关闭标签页", role: .destructive) {
+                store.closeTab(tab.id, in: pane.id)
+            }
+        }
     }
 
     private func tabIcon(for location: PaneLocation) -> String {

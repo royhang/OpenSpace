@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import OpenSpaceCore
-import QuickLookThumbnailing
+@preconcurrency import QuickLookThumbnailing
 import UniformTypeIdentifiers
 
 /// MainActor cache for NSWorkspace icons and async Quick Look thumbnails.
